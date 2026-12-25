@@ -14,19 +14,18 @@ Orçamento local do lab V1: **4 vCPU / 8 GB** (compose com `deploy.resources.lim
 
 ## Amostras medidas (25/12/2026, k6 10→100 VUs, 50s, delta exato no Postgres)
 
-| | **A — demo** | **B — pod real** |
-| :--- | :--- | :--- |
-| Config | pool 10, `SYNC_NOTIFY=true` (hold 100ms), limiter 60 r/s | pool 20, `SYNC_NOTIFY=false`, sem limiter |
-| Ofertadas | 553.638 (11.073/s) | 54.198 (1.084/s) |
-| Aceitas | 3.010 (**60,2/s**) | 54.198 (**1.084/s**) |
-| Shed 429 | 550.628 (**99,45%**) | 0 |
-| Delta de transações (DB) | **573** escritas (saldo +5.730,00) | **10.664** escritas (saldo +106.640,00) |
-| `write_201_ms` | med 176,6 / **p95 184,1** / max 188,6 ms | med 73,3 / **p95 400,7** / max 1,4 s |
-| `read_200_ms` | med 70,5 / **p95 81,4** ms | med 40,2 / **p95 90,3** ms |
-| `shed_429_ms` | med 0,22 ms | — |
-| `other_err_count` | 0 | 0 |
+| | **A — demo** | **A′ — demo, gateway corrigido** | **B — pod real** |
+| :--- | :--- | :--- | :--- |
+| Config | pool 10, hold 100ms, limiter 60 r/s, `worker_processes auto` | igual, `worker_processes 1` | pool 20, sem hold, sem limiter |
+| Ofertadas | 553.638 (11.073/s) | 757.689 (15.145/s) | 54.198 (1.084/s) |
+| Aceitas | 3.010 (**60,2/s**) | 2.992 (**59,8/s**) | 54.198 (**1.084/s**) |
+| Shed 429 | 550.628 (**99,45%**) | 754.697 (99,6%) | 0 |
+| Delta de transações (DB) | **573** (+5.730,00) | **649** (+6.490,00) | **10.664** (+106.640,00) |
+| `write_201_ms` | med 176,6 / p95 184,1 ms | med **113,1** / p95 167,0 ms | med 73,3 / p95 400,7 ms |
+| `read_200_ms` | med 70,5 / p95 81,4 ms | med **11,2** / p95 63,1 ms | med 40,2 / p95 90,3 ms |
+| `other_err_count` | 0 | 0 | 0 |
 
-As três variáveis que mudam entre A e B: **pool 10→20**, **hold síncrono removido**, **limiter removido**. Comparar A e B isola config, não causa.
+A′ isola **uma** variável (workers do nginx): a escrita cai de 176,6 → 113,1 ms, perto do serviço real de ~107 ms, e a leitura de 70,5 → 11,2 ms. A→B muda três variáveis (pool, hold, limiter) e por isso só compara config, não causa.
 
 ## Evidência de gargalo (coleta simultânea ao k6)
 
@@ -34,15 +33,17 @@ As três variáveis que mudam entre A e B: **pool 10→20**, **hold síncrono re
 | :--- | :--- | :--- |
 | `v1-api` CPU (limite 1 vCPU) | ~9% | — |
 | `v1-api-real` CPU (limite 1 vCPU) | — | **103–104%** (saturado) |
-| `v1-gateway` CPU (limite 0,5) | ~53% | 0% |
+| `v1-gateway` CPU (limite 0,5) | ~53% | ~53% (A′) / 0% (B) |
+| `v1-gateway` CFS throttle (`cpu.stat`) | **2137/2321 períodos (92%)**, `throttled_usec` 731s | A′: **462/508 (91%)**, 22,1s |
+| `v1-api` CPU (limite 1) | ~9% (`nr_throttled` 1/3801) | ~9% |
 | `v1-postgres` CPU (limite 1) | 1,5–5% | 27–34% |
-| `pg_stat_activity` waits | só `Client/ClientRead` (conexões ociosas do pool) — **zero `Lock`** | `Lock/tuple` **8–16**, `Lock/transactionid` 1–2, `IO/WALSync` 1 |
-| loadavg do host (16 cores) | 15–22 durante a corrida | — |
+| `pg_stat_activity` waits | só `Client/ClientRead` (ocioso) — **zero `Lock`** | `Lock/tuple` **8–16**, `Lock/transactionid` 1–2, `IO/WALSync` 1 |
 
 Leitura honesta:
-- **B**: o limite de **1 vCPU do container da API** está saturado (103%) e o Postgres não (27–34%). Há contention de hot row (`Lock/tuple` 8–16), mas ela é secundária — a afirmação anterior de que "o gargalo é a hot row, não o pool" era hipótese; a medição mostra CPU da API primeiro, lock depois.
-- **A**: nem API (9%) nem Postgres (1,5–5%) saturam, e o pool está ocioso (só `ClientRead`). A latência de leitura (~70ms) vem da **contention do host** com 11k req/s de shed (loadavg 15–22 em 16 cores), não de fila de pool. O teto de 60 aceitos/s é o **limiter**, não o pool.
-- `limit_req` está com **`nodelay`**: o burst de 20 passa na hora e o excedente é 429 — o nginx não enfileira, então não distorce a latência.
+- **A/A′**: nem API (~9%, sem throttle) nem Postgres (1,5–5%) saturam, e o pool está ocioso (`ClientRead`). A latência inflada vem do **throttle CFS do gateway**: `worker_processes auto` cria 16 workers num quota de 0,5 vCPU. Com `worker_processes 1` a leitura cai 70,5→11,2 ms, mas o quota continua estourado (91% dos períodos) porque a oferta sobe para 15k req/s — o teto de 60 aceitos/s é o **limiter**.
+- **B**: o limite de **1 vCPU da API** está saturado (103%) e o Postgres não (27–34%). Há contention de hot row (`Lock/tuple` 8–16), mas é secundária — "o gargalo é a hot row, não o pool" era hipótese; a medição mostra CPU da API primeiro.
+- `limit_req` está com **`nodelay`**: o burst passa na hora e o excedente é 429 — o nginx não enfileira.
+- Opção não testada: subir o limite do gateway para 1 vCPU (total 3,5 de 4 vCPU do orçamento) para tirar o throttle da medição.
 
 ## Aritmética do pool (corrigida)
 
