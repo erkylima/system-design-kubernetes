@@ -16,6 +16,69 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  v1-api:
+    build: ../apps/v1/monolith-api
+    container_name: v1-api
+    environment:
+      DATABASE_URL: postgresql://ledger:ledger@postgres:5432/ledger
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  v1-api-real:
+    build: ../apps/v1/monolith-api
+    container_name: v1-api-real
+    environment:
+      DATABASE_URL: postgresql://ledger:ledger@postgres:5432/ledger
+      POOL_SIZE: "20"
+      SYNC_NOTIFY: "false"
+    ports:
+      - "8002:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  v1-gateway:
+    build: ../apps/v1/api-gateway
+    container_name: v1-gateway
+    ports:
+      - "8001:8000"
+    depends_on:
+      - v1-api
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  v1-web:
+    build: ../apps/v1/web
+    container_name: v1-web
+    ports:
+      - "8082:8080"
+    depends_on:
+      - v1-gateway
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
 
 volumes:
   pgdata:

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V1 Ledger — Client Web</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    h1 { font-size: 1.3rem; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    label { display: block; margin: 8px 0 4px; font-size: 0.85rem; }
+    input { width: 100%; padding: 8px; box-sizing: border-box; }
+    button { margin-top: 12px; padding: 8px 16px; cursor: pointer; }
+    #resultado { white-space: pre-wrap; font-family: monospace; font-size: 0.85rem; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>V1 Baseline — Client Web via API Gateway</h1>
+
+  <div class="card">
+    <label>Conta (account_id)</label>
+    <input id="account" value="00000000-0000-0000-0000-000000000001">
+    <label>Valor (amount)</label>
+    <input id="amount" type="number" value="10" step="0.01">
+    <button id="enviar">POST /transactions (via gateway)</button>
+    <div id="resultado"></div>
+  </div>
+
+  <div class="card">
+    <button id="saldo">GET /accounts/{id}</button>
+    <div id="saldo-out"></div>
+  </div>
+
+  <script>
+    const out = (id, obj) => { document.getElementById(id).textContent = JSON.stringify(obj, null, 2); };
+
+    document.getElementById('enviar').onclick = async () => {
+      const t0 = performance.now();
+      const res = await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          account_id: document.getElementById('account').value,
+          amount: parseFloat(document.getElementById('amount').value),
+        }),
+      });
+      const body = await res.json();
+      out('resultado', { http: res.status, latency_ms: Math.round(performance.now() - t0), ...body });
+    };
+
+    document.getElementById('saldo').onclick = async () => {
+      const res = await fetch(`/api/accounts/${document.getElementById('account').value}`);
+      out('saldo-out', await res.json());
+    };
+  </script>
+</body>
+</html>
