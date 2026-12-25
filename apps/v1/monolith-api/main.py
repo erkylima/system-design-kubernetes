@@ -9,7 +9,7 @@ from psycopg_pool import ConnectionPool
 DSN = os.environ.get(
     "DATABASE_URL", "postgresql://ledger:ledger@postgres:5432/ledger"
 )
-# Demo: pool 10 + hold sincrono => ~65 TPS. Pod real: POOL_SIZE=20 + SYNC_NOTIFY=false => ~2k.
+# Demo: pool 10 + hold 100ms => teto ~93 TPS de escrita pura. Pod real: POOL_SIZE=20 + SYNC_NOTIFY=false.
 POOL_SIZE = int(os.environ.get("POOL_SIZE", "10"))
 SYNC_NOTIFY = os.environ.get("SYNC_NOTIFY", "true").lower() == "true"
 pool = ConnectionPool(DSN, min_size=2, max_size=POOL_SIZE)
@@ -43,7 +43,7 @@ def create_transaction(tx: TransactionIn):
                 "VALUES (%s, %s, %s)",
                 (tx_id, tx.account_id, tx.amount),
             )
-        # Stub da notificacao: no modo demo, segura a conexao (hold sincrono).
+        # Depois do COMMIT: mede retencao de conexao do pool, nao do row lock.
         if SYNC_NOTIFY:
             time.sleep(0.1)
     # No modo "pod real", a notificacao e async (fora do path do request).
