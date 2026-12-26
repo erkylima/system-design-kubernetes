@@ -1,0 +1,185 @@
+# V3 Day-2: topology spread, PDB referenciada, preStop + grace 45, /metrics na 9001.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: v3-ingress-api
+  namespace: payments
+  labels:
+    app: v3-ingress-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: v3-ingress-api
+  template:
+    metadata:
+      labels:
+        app: v3-ingress-api
+    spec:
+      terminationGracePeriodSeconds: 45
+      # k3d: hostname por node. Em produção: topology.kubernetes.io/zone (3 AZs).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: v3-ingress-api
+      containers:
+        - name: ingress-api
+          imagePullPolicy: IfNotPresent
+          image: platform-lab/v3-ingress-api:latest
+          ports:
+            - containerPort: 8000
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: platform-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_TOPIC
+              value: transaction-events
+          lifecycle:
+            preStop:
+              # Dreno curto antes do SIGTERM (ambos dividem o grace period).
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: v3-ingress-api
+  namespace: payments
+spec:
+  type: NodePort
+  selector:
+    app: v3-ingress-api
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: v3-ledger-worker
+  namespace: payments
+  labels:
+    app: v3-ledger-worker
+spec:
+  # Réplicas sob controle do KEDA ScaledObject (min 1, max 12).
+  replicas: 1
+  selector:
+    matchLabels:
+      app: v3-ledger-worker
+  template:
+    metadata:
+      labels:
+        app: v3-ledger-worker
+    spec:
+      terminationGracePeriodSeconds: 45
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: v3-ledger-worker
+      containers:
+        - name: worker
+          imagePullPolicy: IfNotPresent
+          image: platform-lab/v3-idempotent-worker:latest
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: platform-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_TOPIC
+              value: transaction-events
+            - name: KAFKA_GROUP
+              value: v3-ledger-processors
+            - name: BATCH_SIZE
+              value: "200"
+            - name: DATABASE_URL
+              value: postgres://ledger:lab-local-password@pgbouncer:5432/ledger
+          ports:
+            - containerPort: 9001
+              name: metrics
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: v3-retry-worker
+  namespace: payments
+  labels:
+    app: v3-retry-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: v3-retry-worker
+  template:
+    metadata:
+      labels:
+        app: v3-retry-worker
+    spec:
+      terminationGracePeriodSeconds: 45
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: v3-retry-worker
+      containers:
+        - name: worker
+          imagePullPolicy: IfNotPresent
+          image: platform-lab/v3-retry-worker:latest
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: platform-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_GROUP
+              value: v3-retry-processors
+            - name: BATCH_SIZE
+              value: "50"
+            - name: DATABASE_URL
+              value: postgres://ledger:lab-local-password@pgbouncer:5432/ledger
+          ports:
+            - containerPort: 9001
+              name: metrics
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi

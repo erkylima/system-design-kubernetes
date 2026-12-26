@@ -1,0 +1,57 @@
+# Redis 7: cache de idempotência (fast-path) e leitura read-through de contas.
+# Em produção: Redis Cluster Multi-AZ (sharding + réplicas por shard).
+# Perda TOTAL do Redis NÃO corrompe o ledger: o UNIQUE(tx_id) no Postgres arbitra
+# (o worker cai para o INSERT ... ON CONFLICT DO NOTHING). Sem persistência no lab.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: payments
+  labels:
+    app: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: docker.io/library/redis:7-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 6379
+          args: ["redis-server", "--save", "60 100"]
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: payments
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+      targetPort: 6379

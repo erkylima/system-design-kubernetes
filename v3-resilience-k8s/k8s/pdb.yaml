@@ -1,0 +1,27 @@
+# Armadilha de arredondamento do PDB:
+# - minAvailable: 80% com replicas: 1 arredonda para 1 disponível -> trava qualquer
+#   eviction voluntária (kubectl drain do próprio node worker fica bloqueado).
+# - Em produção com 3+ réplicas, minAvailable: 80% é o certo.
+# - No lab (réplica 1, KEDA até 12): maxUnavailable: 1 mantém o ledger vivo durante
+#   rolls e simulações de queda sem travar evictions.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: v3-ledger-worker
+  namespace: payments
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: v3-ledger-worker
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: v3-ingress-api
+  namespace: payments
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: v3-ingress-api

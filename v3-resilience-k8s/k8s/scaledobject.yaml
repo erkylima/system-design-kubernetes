@@ -1,0 +1,24 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: v3-ledger-worker
+  namespace: payments
+spec:
+  scaleTargetRef:
+    name: v3-ledger-worker
+  minReplicaCount: 1
+  maxReplicaCount: 12
+  # KEDA 2.21.2 NÃO expõe spec.offsetResetPolicy (campo inexistente no CRD).
+  # Como o grupo v3-ledger-processors é NOVO (sem offsets commitados), o scaler
+  # computa lag a partir do início do tópico — comportamento de "earliest".
+  # Ledger financeiro: nunca "latest" — at-least-once + UNIQUE(tx_id) absorve.
+  pollingInterval: 15
+  cooldownPeriod: 60
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: platform-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+        consumerGroup: v3-ledger-processors
+        topic: transaction-events
+        # Calibrado na V2: 300 nunca disparou (alvo 295); 100 escalou 1→3→6.
+        lagThreshold: "100"

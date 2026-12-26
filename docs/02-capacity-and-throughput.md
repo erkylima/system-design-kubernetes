@@ -7,7 +7,7 @@ Orçamento local do lab V1: **4 vCPU / 8 GB** (compose com `deploy.resources.lim
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **V1** | api 1 vCPU + gateway 1 vCPU + PG 1 vCPU; pool **10** (demo) / **20** (pod real) | demo: **60 aceitos/s** (teto do limiter; write p95 114 ms, read p95 11,7 ms); pod real: **1.084 req/s** (213 writes/s) | demo: ~3 em voo; pod real: ~57 em voo | — (não testado) | — | — |
 | **V2** | ingress 2 réplicas; worker 1 (KEDA até 12); PG 1 vCPU | hot: **628 r/s** (p95 378 ms); dist: **583 r/s** (p95 400 ms) | ~200 em voo (k6) | worker escala por lag (1→6 medido) | — | — |
-| **V3** | — (a medir) | — | — | — | — | — |
+| **V3** | ingress 2×500m; workers KEDA 1→12; PG 1 vCPU; redis 250m | dist **619 r/s** (p95 190 ms); hot **665 r/s** (p95 176 ms) | ~200 em voo (k6) | KEDA 1→12 por lag (alvo 150/100) | — | — |
 | **V4** | — (a medir) | — | — | — | — | — |
 
 \* **Usuários simultâneos** = requisições em voo **sem shed**. TPS ≠ usuários: a conversão depende da ação por usuário. Ex.: 60 TPS com 1 escrita a cada 10s ≈ 600 usuários ativos; a 1 escrita/min ≈ 3.600. Nas amostras abaixo o perfil é 20% escrita / 80% leitura, então 1.084 req/s ≈ 213 writes/s ≈ 2.130 usuários que escrevem a cada 10s.
@@ -75,6 +75,29 @@ Leitura honesta:
 - **KEDA só dispara acima do threshold.** Com `lagThreshold=300` o alvo chegou a 295 e não cruzou → 1 réplica. Num teste com `lagThreshold=100` o escalonamento disparou (1→3→6 réplicas) e o lag chegou a 12.800 antes de drenar para 0. O threshold é a alavanca, não o tamanho da fila.
 - **At-least-once tem custo medido.** O banco tem **359.699** linhas para **359.299** mensagens no tópico → **400 linhas duplicadas**, reprocessadas nos rebalances do `cooperative-sticky` durante o scale-up. Offset commit após o COMMIT evita perda, não duplicata — é o que a Fase 3 (`UNIQUE(tx_id)`) endereça.
 - **PgBouncer absorve as réplicas.** `pg_stat_activity` mostra só `ClientRead` (5 conexões) e zero `Lock`, mesmo com o worker escalado.
+
+## V3 — Resiliência medida (26/12/2026, k6 10→200 VUs, delta exato no Postgres)
+
+Stack: `UNIQUE(tx_id)` + Redis fast-path (`SET NX`), cadeia retry-5s/retry-30s/DLQ com headers (`error_reason`, `original_topic`, `retry_count`, `failed_at`), circuit breaker (5 falhas → abre 15s → `consumer.pause()`), KEDA `lagThreshold=100` (máx 12), PDB `maxUnavailable=1`, NetworkPolicy (kafka/pg/redis), Prometheus+Grafana (RBAC kubernetes SD, 15 targets UP).
+
+| | **3.E dist (1000 contas)** | **3.E hot (mesma conta)** |
+| :--- | :--- | :--- |
+| Requisições / aceitos | 86.800 / **43.400 (0 erros)** | 93.208 / **46.604 (0 erros)** |
+| Vazão | **619 r/s** | **665 r/s** |
+| p95 geral / `read_200_ms` | **189,9** / 184,9 ms | **175,9** / 171,9 ms |
+| Delta de transações (DB) | **+43.400 (exato)** | **+46.604 (exato)** |
+| Delta `idempotent_keys` / saldos | +43.400 / +455.700,00 | +46.604 / +489.342,00 |
+| Réplicas do worker | **1→12** (KEDA) | 12 (estável) |
+| Lag final | 0 | 0 |
+
+Leitura honesta:
+- **Exactly-once lógico comprovado.** Restart de pod **sob carga** (rollout) + at-least-once → delta exato = aceitos: **0 duplicatas, 0 perdas** (UNIQUE absorve o re-play; Redis é só fast-path).
+- **Idempotência em camadas.** 3.A: 5× mesmo `tx_id` → +1 tx, hits redis=9; `DEL` da chave redis → reenvio → hit `source="db"` (UNIQUE arbitra). 3.B: poison pill → DLQ com headers; 50 válidas → +50 tx.
+- **Retry/DLQ comprovado.** 3.C: cadeia rc≤3→retry-5s, rc≤6→retry-30s, rc7→DLQ; tx injetado chegou ao DLQ; sem loop de rebalance (`max.poll.interval.ms=600000`). 3.D: breaker abre ~8s (5 falhas), fecha ~28s (15s); `db_errors_total` 6; pausa sem perda (lag drenou).
+- **Graceful shutdown evidenciado.** Logs do pod encerrado: "shutdown: batch finalizado, commitando offsets" → "consumer.close() e producer.flush() concluídos" (preStop 5s + grace 45s).
+- **Gargalo medido: CPU do ingress.** Deltas cpu.stat (PRE→POST, dist+hot): ingress `nr_throttled` +1083/+1131 e throttled +72,5s/+16,3s (limit 500m) — o producer síncrono (`flush(10)` + `acks=all`) segura o p95; PG +48,8s usage (+7 throttled), pgbouncer +35,3s (+137), redis +17,3s (+6). Workers com throttling mínimo.
+- **NetworkPolicy aplicada de verdade** (k3s): kafka-ui → PG 5432 **bloqueado**; v3-ingress → redis 6379 **permitido**.
+- **Observabilidade viva:** 15 targets UP, métricas `idempotency_hit_total`/`retry_published_total`/`dlq_published_total`/`circuit_breaker_state`/`db_errors_total` consultáveis no Prometheus; Grafana health OK; `scripts/03-open-web-uis.sh` serve as três UIs (200).
 
 ## O que quebra em 10× na V1
 

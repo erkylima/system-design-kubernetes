@@ -1,0 +1,84 @@
+{
+  "uid": "v3-ledger-resilience",
+  "title": "V3 Ledger Resilience & Kafka Day-2",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Consumer Lag por partição (v3-ledger-processors)",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [
+        {"expr": "kafka_consumergroup_lag{group=\"v3-ledger-processors\"}", "legendFormat": "p{{partition}}"}
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Lag total",
+      "gridPos": {"h": 8, "w": 6, "x": 12, "y": 0},
+      "targets": [
+        {"expr": "sum(kafka_consumergroup_lag{group=\"v3-ledger-processors\"})", "legendFormat": "lag"}
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Circuit Breaker (0=fechado, 1=aberto)",
+      "gridPos": {"h": 8, "w": 6, "x": 18, "y": 0},
+      "targets": [
+        {"expr": "circuit_breaker_state", "legendFormat": "state"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Latência 202 (p95/p99)",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [
+        {"expr": "histogram_quantile(0.95, sum(rate(accept_202_seconds_bucket[2m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(accept_202_seconds_bucket[2m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Latência de processamento (p95/p99)",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [
+        {"expr": "histogram_quantile(0.95, sum(rate(processing_latency_seconds_bucket[2m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(processing_latency_seconds_bucket[2m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Idempotency Hit Rate % (redis vs db)",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "targets": [
+        {"expr": "100 * sum(rate(idempotency_hit_total{source=\"redis\"}[2m])) / clamp_min(sum(rate(idempotency_hit_total[2m])), 0.001)", "legendFormat": "redis %"},
+        {"expr": "100 * sum(rate(idempotency_hit_total{source=\"db\"}[2m])) / clamp_min(sum(rate(idempotency_hit_total[2m])), 0.001)", "legendFormat": "db %"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Taxa de Retry por tópico / DLQ",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "targets": [
+        {"expr": "rate(retry_published_total[2m])", "legendFormat": "retry {{topic}}"},
+        {"expr": "rate(dlq_published_total[2m])", "legendFormat": "dlq"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "DB errors / restarts (OOMKilled via kube cgroup)",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24},
+      "targets": [
+        {"expr": "rate(db_errors_total[2m])", "legendFormat": "db_errors"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Partições do tópico transaction-events",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24},
+      "targets": [
+        {"expr": "kafka_topic_partitions{topic=\"transaction-events\"}", "legendFormat": "partitions"}
+      ]
+    }
+  ]
+}

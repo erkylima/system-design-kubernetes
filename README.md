@@ -41,10 +41,12 @@ bash scripts/03-open-web-uis.sh
 
 | Ferramenta | Cluster k3d | Namespace | URL Local | Credenciais |
 | :--- | :--- | :--- | :--- | :--- |
-| **Argo CD** | `layer0-mgmt` | `argocd` | `https://localhost:8080` | `admin` / `kubectl --context k3d-layer0-mgmt -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" \| base64 -d` |
+| **Argo CD** *(Fase 4 — não executado)* | `layer0-mgmt` | `argocd` | `https://localhost:8084` *(reservado)* | `admin` / secret do cluster |
 | **Grafana** | `workload-app` | `monitoring` | `http://localhost:3000` | `admin` / `prom-operator` |
 | **Prometheus** | `workload-app` | `monitoring` | `http://localhost:9090` | Sem login |
 | **Kafka UI** | `workload-app` | `kafka` | `http://localhost:8083` | Sem login |
+
+> **Nota de portas:** `8080` está **ocupado pelo Strata** (inferência do agente — não usar). O Argo CD da Fase 4 fica reservado em `8084`. As UIs do lab (Grafana 3000, Prometheus 9090, Kafka UI 8083) são servidas por `scripts/03-open-web-uis.sh`.
 
 ---
 
@@ -66,20 +68,24 @@ Como você já utiliza o **Chrome DevTools MCP** para navegação e inspeção v
 ## 📂 Estrutura do Projeto
 
 ```text
-system-design-lab/
+system-design/
 ├── README.md
 ├── docs/
 │   ├── 00-requirements-and-math.md
-│   └── 01-tradeoffs-script.md
-├── scripts/
-│   ├── 00-setup-k3d-clusters.sh
-│   ├── 01-install-workload-stack.sh
-│   ├── 02-install-layer0-stack.sh
-│   └── 03-open-web-uis.sh
-├── v1-monolith/
-├── v2-kafka-event-driven/
-├── v3-resilience-k8s/
-└── v4-layer0-control-plane/
+│   ├── 01-tradeoffs-script.md
+│   └── 02-capacity-and-throughput.md   # só o que foi medido (V1→V3)
+├── apps/
+│   ├── v1/                            # monolito síncrono (compose)
+│   ├── v2/                            # event-driven (Kafka + PgBouncer + KEDA)
+│   └── v3/                            # resiliência: ledger_core.py, workers, ingress-api
+├── v3-resilience-k8s/                  # SQL, k8s manifests, config (dashboard.json)
+├── loadtest/                          # k6 por versão (k6-v3-resilience.js etc.)
+└── scripts/
+    ├── 00-setup-k3d-clusters.sh
+    ├── 01-install-workload-stack.sh
+    ├── 02-install-layer0-stack.sh
+    ├── 03-open-web-uis.sh
+    └── v3-redrive-dlq.py               # inspeção/re-drive do DLQ
 ```
 
 ---
@@ -88,5 +94,7 @@ system-design-lab/
 
 - [ ] `k3d cluster list` exibe `layer0-mgmt` e `workload-app` ativos na rede `platform-lab`.
 - [ ] `kubectl --context k3d-workload-app get pods -n kafka` com Strimzi e Kafka UI `Running`.
-- [ ] `kubectl --context k3d-layer0-mgmt get pods -n argocd` e `crossplane-system` `Running`.
-- [ ] Todas as 4 Web UIs acessíveis via `scripts/03-open-web-uis.sh`.
+- [ ] `kubectl --context k3d-workload-app get pods -n payments` com V3 `Running` (workers escalados pelo KEDA).
+- [ ] `kubectl --context k3d-workload-app get pods -n monitoring` com Prometheus/Grafana `Running` (15 targets UP).
+- [ ] Web UIs do lab acessíveis via `scripts/03-open-web-uis.sh` (Grafana 3000, Prometheus 9090, Kafka UI 8083).
+- [ ] Argo CD/Crossplane/ESO (`layer0-mgmt`) — **Fase 4, ainda não executada**.

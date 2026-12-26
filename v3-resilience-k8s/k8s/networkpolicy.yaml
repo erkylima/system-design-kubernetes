@@ -1,0 +1,74 @@
+# Zero-trust: só pods autorizados falam com Kafka(9092), Postgres(5432) e Redis(6379).
+# k3s embute um controlador de NetworkPolicy (k3d usa Flannel + esse controller),
+# então a policy é APLICADA — verificado empiricamente no teste (nc de pod não-autorizado).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-access
+  namespace: kafka
+spec:
+  podSelector:
+    matchLabels:
+      strimzi.io/name: platform-kafka-kafka
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: v3-ingress-api
+        - podSelector:
+            matchLabels:
+              app: v3-ledger-worker
+        - podSelector:
+            matchLabels:
+              app: v3-retry-worker
+        - podSelector:
+            matchLabels:
+              app: kafka-ui
+      ports:
+        - port: 9092
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-access
+  namespace: payments
+spec:
+  podSelector:
+    matchLabels:
+      app: ledger-postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: pgbouncer
+      ports:
+        - port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-access
+  namespace: payments
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: v3-ingress-api
+        - podSelector:
+            matchLabels:
+              app: v3-ledger-worker
+        - podSelector:
+            matchLabels:
+              app: v3-retry-worker
+      ports:
+        - port: 6379
