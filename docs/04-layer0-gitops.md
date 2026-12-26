@@ -31,7 +31,7 @@ A Application é bootstrapeada via CLI (chicken-and-egg do GitOps: o primeiro Ap
 - **4.C — blast radius:** control plane (argocd-server, argocd-repo-server, external-secrets) em `replicas=0`; a V3 (data plane, bridge `8002`) continua `health=200` e aceita **30/30** transações (`202`). Control plane down não afeta o data plane.
 - **4.D — orphan:** deletar a Application com `--cascade=false` deixa os recursos gerenciados órfãos (sobrevivem) — adoção segura / break-glass em DR/failover.
 
-## Decisões
+## Decisões de arquitetura
 
 - **GitOps como fonte da verdade:** manifestos versionados no repo; Argo CD reconcilia (selfHeal + prune). Mudanças ad-hoc via CLI são revertidas.
 - **Blast radius isolado:** o control plane pode cair sem derrubar o data plane (V3) — demonstrado em 4.C.

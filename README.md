@@ -1,6 +1,6 @@
 # High-Scale Transaction Ledger & Multi-Cloud Control Plane (IDP)
 
-Laboratório local e reprodutível desenvolvido para demonstrar uma **evolução arquitetural ** — saindo de um monolito síncrono (**V1**) até um **Control Plane Multi-Cloud em Camada Zero** com GitOps e Crossplane (**V4**), rodando isolado em dois clusters `k3d` dentro da rede Docker `platform-lab`.
+Laboratório local e reprodutível de **evolução arquitetural** — saindo de um monolito síncrono (**V1**) até um **Control Plane Multi-Cloud em Camada Zero** com GitOps e Crossplane (**V4**), rodando isolado em dois clusters `k3d` dentro da rede Docker `platform-lab`.
 
 ---
 
