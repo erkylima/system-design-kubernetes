@@ -10,7 +10,7 @@ k3d cluster create workload-app-2 --network platform-lab --agents 1 --k3s-arg "-
 echo "==> Registrando kubeconfig no Crossplane (layer0-mgmt)"
 tmp=$(mktemp)
 k3d kubeconfig get workload-app-2 > "$tmp"
-kubectl --context k3d-layer0-mgmt -n crossplane-system create secret generic workload-app-2-kubeconfig --from-file=kubeconfig="$tmp" --dry-run=client -o yaml | kubectl --context k3d-layer0-mgmt apply --server-side --force-conflicts
+kubectl --context k3d-layer0-mgmt -n crossplane-system create secret generic workload-app-2-kubeconfig --from-file=kubeconfig="$tmp" --dry-run=client -o yaml | kubectl --context k3d-layer0-mgmt apply --server-side --force-conflicts -f -
 rm -f "$tmp"
 
 echo "==> Aplicando ProviderConfig workload-app-2"
