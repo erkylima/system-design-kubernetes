@@ -41,12 +41,12 @@ bash scripts/03-open-web-uis.sh
 
 | Ferramenta | Cluster k3d | Namespace | URL Local | Credenciais |
 | :--- | :--- | :--- | :--- | :--- |
-| **Argo CD** *(Fase 4 — não executado)* | `layer0-mgmt` | `argocd` | `https://localhost:8084` *(reservado)* | `admin` / secret do cluster |
+| **Argo CD** *(Fase 4 — executado)* | `layer0-mgmt` | `argocd` | `http://localhost:8084` | `admin` / secret `argocd-initial-admin-secret` |
 | **Grafana** | `workload-app` | `monitoring` | `http://localhost:3000` | `admin` / `prom-operator` |
 | **Prometheus** | `workload-app` | `monitoring` | `http://localhost:9090` | Sem login |
 | **Kafka UI** | `workload-app` | `kafka` | `http://localhost:8083` | Sem login |
 
-> **Nota de portas:** `8080` está **ocupado pelo Strata** (inferência do agente — não usar). O Argo CD da Fase 4 fica reservado em `8084`. As UIs do lab (Grafana 3000, Prometheus 9090, Kafka UI 8083) são servidas por `scripts/03-open-web-uis.sh`.
+> **Nota de portas:** `8080` está **ocupado pelo Strata** (inferência do agente — não usar). O Argo CD da Fase 4 é servido em `8084`. As UIs do lab (Argo CD 8084, Grafana 3000, Prometheus 9090, Kafka UI 8083) são servidas por `scripts/03-open-web-uis.sh`.
 
 ---
 
