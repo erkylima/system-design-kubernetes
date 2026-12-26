@@ -7,7 +7,7 @@ Orçamento local do lab V1: **4 vCPU / 8 GB** (compose com `deploy.resources.lim
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **V1** | api 1 vCPU + gateway 1 vCPU + PG 1 vCPU; pool **10** (demo) / **20** (pod real) | demo: **60 aceitos/s** (teto do limiter; write p95 114 ms, read p95 11,7 ms); pod real: **1.084 req/s** (213 writes/s) | demo: ~3 em voo; pod real: ~57 em voo | — (não testado) | — | — |
 | **V2** | ingress 2 réplicas; worker 1 (KEDA até 12); PG 1 vCPU | hot: **628 r/s** (p95 378 ms); dist: **583 r/s** (p95 400 ms) | ~200 em voo (k6) | worker escala por lag (1→6 medido) | — | — |
-| **V3** | ingress 2×500m; workers KEDA 1→12; PG 1 vCPU; redis 250m | dist **619 r/s** (p95 190 ms); hot **665 r/s** (p95 176 ms) | ~200 em voo (k6) | KEDA 1→12 por lag (alvo 150/100) | — | — |
+| **V3** | ingress 2×500m; PG 1 vCPU; redis 250m (limites por pod) | não isolado (workers escalam durante a carga) | ~200 em voo (k6) | **workers 1→12 (KEDA, alvo 150/100)** | dist **619 r/s** / hot **665 r/s** (com 12 workers) | ~200 em voo (k6) |
 | **V4** | — (a medir) | — | — | — | — | — |
 
 \* **Usuários simultâneos** = requisições em voo **sem shed**. TPS ≠ usuários: a conversão depende da ação por usuário. Ex.: 60 TPS com 1 escrita a cada 10s ≈ 600 usuários ativos; a 1 escrita/min ≈ 3.600. Nas amostras abaixo o perfil é 20% escrita / 80% leitura, então 1.084 req/s ≈ 213 writes/s ≈ 2.130 usuários que escrevem a cada 10s.
