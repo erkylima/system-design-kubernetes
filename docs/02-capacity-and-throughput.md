@@ -6,7 +6,7 @@ Orçamento local do lab V1: **4 vCPU / 8 GB** (compose com `deploy.resources.lim
 | Versão | Compute (Vertical) | Throughput (Vertical) | Usuários Simultâneos (Vertical)* | Compute (Horizontal / Prod) | Throughput (Horizontal) | Usuários Simultâneos (Horizontal)* |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **V1** | api 1 vCPU + gateway 1 vCPU + PG 1 vCPU; pool **10** (demo) / **20** (pod real) | demo: **60 aceitos/s** (teto do limiter; write p95 114 ms, read p95 11,7 ms); pod real: **1.084 req/s** (213 writes/s) | demo: ~3 em voo; pod real: ~57 em voo | — (não testado) | — | — |
-| **V2** | — (a medir) | — | — | — | — | — |
+| **V2** | ingress 2 réplicas; worker 1 (KEDA até 12); PG 1 vCPU | hot: **628 r/s** (p95 378 ms); dist: **583 r/s** (p95 400 ms) | ~200 em voo (k6) | worker escala por lag (1→6 medido) | — | — |
 | **V3** | — (a medir) | — | — | — | — | — |
 | **V4** | — (a medir) | — | — | — | — | — |
 
@@ -55,6 +55,26 @@ Leitura honesta:
 - **`synchronous_commit=off` não é seguro "via Kafka replay".** O `COMMIT` é confirmado antes do `fsync` do WAL; se o worker avança o offset e o Postgres cai na janela (~centenas de ms), a transação some e o offset já passado impede o re-play → **perda silenciosa**. Em ledger financeiro, manter `synchronous_commit=on` (ou `on` + idempotência na reinserção).
 - **IOPS de `r7g.2xlarge` (8 vCPU / 64 GB)**: vêm do **volume EBS anexado** (`gp3`/`io2`), não da família da instância.
 - **`helm v4.3.3`**: as flags de `install/upgrade` de Strimzi, KEDA e Crossplane precisam ser conferidas na Fase 2/4 (não assumido compatível).
+
+## V2 — Event-Driven medido (26/12/2026, k6 10→200 VUs, delta exato no Postgres)
+
+Stack: Strimzi 1.4.0 KRaft (3 brokers dual-role, 12 partições, RF 3, `min.insync.replicas=2`, `auto.create.topics.enable=false`), PgBouncer `pool_mode=transaction` (`MAX_DB_CONNECTIONS=25`), KEDA 2.21.2 (`lagThreshold=300`, máx 12 = partições), ingress-api 2 réplicas (producer `acks=all` + idempotence, key = `account_id`, `flush(10)` antes do 202), ledger-worker com micro-batch 200 e offset commit **depois** do COMMIT.
+
+| | **hot (mesma conta)** | **dist (1000 contas)** | **burst 400 VUs** |
+| :--- | :--- | :--- | :--- |
+| Requisições | 40.831 | 37.905 | 31.129 |
+| 202 / erros | 40.831 / **0** | 37.905 / **0** | 31.129 / **0** |
+| `accepted_202_ms` p95 / med | **378,5** / 209,3 ms | **399,9** / 225,4 ms | **872,2** / 620,6 ms |
+| Vazão | **628 r/s** | **583 r/s** | **566 r/s** |
+| Delta de transações (DB) | **40.831** (exato) | **37.905** (exato) | **31.129** (exato) |
+| Réplicas do worker | 1 | 1 | 1 |
+| Lag (pico → final) | não amostrado → 0 | 222 → 0 | 225 → 0 |
+
+Leitura honesta:
+- **O teto não é o consumer.** Com 1 worker o lag pico ficou em 222–225 (< 300) e drenou para 0; o worker usou ~0,97 s de CPU em 65 s e o Postgres ~12,1 s. O gargalo medido é o caminho síncrono do producer (`flush(10)` + `acks=all`), que segura o p95 em ~380–400 ms.
+- **KEDA só dispara acima do threshold.** Com `lagThreshold=300` o alvo chegou a 295 e não cruzou → 1 réplica. Num teste com `lagThreshold=100` o escalonamento disparou (1→3→6 réplicas) e o lag chegou a 12.800 antes de drenar para 0. O threshold é a alavanca, não o tamanho da fila.
+- **At-least-once tem custo medido.** O banco tem **359.699** linhas para **359.299** mensagens no tópico → **400 linhas duplicadas**, reprocessadas nos rebalances do `cooperative-sticky` durante o scale-up. Offset commit após o COMMIT evita perda, não duplicata — é o que a Fase 3 (`UNIQUE(tx_id)`) endereça.
+- **PgBouncer absorve as réplicas.** `pg_stat_activity` mostra só `ClientRead` (5 conexões) e zero `Lock`, mesmo com o worker escalado.
 
 ## O que quebra em 10× na V1
 

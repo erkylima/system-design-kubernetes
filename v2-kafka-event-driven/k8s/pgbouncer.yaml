@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgbouncer
+  namespace: payments
+  labels:
+    app: pgbouncer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pgbouncer
+  template:
+    metadata:
+      labels:
+        app: pgbouncer
+    spec:
+      containers:
+        - name: pgbouncer
+          image: edoburu/pgbouncer@sha256:60da975e9d47dd4785df5f855ee803dd54a185cc9509a6c81497b18756cabc08
+          ports:
+            - containerPort: 5432
+              name: pg
+          env:
+            - name: DATABASE_URL
+              value: postgres://ledger:lab-local-password@ledger-postgres:5432/ledger
+            - name: AUTH_TYPE
+              value: scram-sha-256
+            # transaction mode: conexão devolvida ao pool no COMMIT/ROLLBACK,
+            # então réplicas de worker não multiplicam conexões no Postgres.
+            - name: POOL_MODE
+              value: transaction
+            - name: DEFAULT_POOL_SIZE
+              value: "20"
+            - name: MIN_POOL_SIZE
+              value: "5"
+            - name: RESERVE_POOL_SIZE
+              value: "5"
+            - name: MAX_CLIENT_CONN
+              value: "1000"
+            - name: MAX_DB_CONNECTIONS
+              value: "25"
+            - name: SERVER_IDLE_TIMEOUT
+              value: "60"
+            - name: IDLE_TRANSACTION_TIMEOUT
+              value: "10000"
+            - name: STATS_PERIOD
+              value: "10"
+          readinessProbe:
+            tcpSocket:
+              port: pg
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgbouncer
+  namespace: payments
+spec:
+  selector:
+    app: pgbouncer
+  ports:
+    - port: 5432
+      targetPort: pg

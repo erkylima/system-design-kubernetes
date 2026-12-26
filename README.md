@@ -44,7 +44,7 @@ bash scripts/03-open-web-uis.sh
 | **Argo CD** | `layer0-mgmt` | `argocd` | `https://localhost:8080` | `admin` / `kubectl --context k3d-layer0-mgmt -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" \| base64 -d` |
 | **Grafana** | `workload-app` | `monitoring` | `http://localhost:3000` | `admin` / `prom-operator` |
 | **Prometheus** | `workload-app` | `monitoring` | `http://localhost:9090` | Sem login |
-| **Kafka UI** | `workload-app` | `kafka` | `http://localhost:8081` | Sem login |
+| **Kafka UI** | `workload-app` | `kafka` | `http://localhost:8083` | Sem login |
 
 ---
 
@@ -59,7 +59,7 @@ Como você já utiliza o **Chrome DevTools MCP** para navegação e inspeção v
 | **Git / GitHub MCP** | **Média** | Útil na **Fase 4 (V4)** para validar o fluxo GitOps real com o Argo CD (commits, diffs e PRs de `Claims`). |
 | **Postgres MCP** | **Média** | Ótimo para validar as fases **V1** e **V3** (testar a tabela `processed_transactions`, constraints `UNIQUE` e consultar saldo após processamento). |
 | **Prometheus MCP** | **Opcional** | Permite ao agente consultar métricas (`Consumer Lag`, `URP`, latência P99) direto via PromQL durante testes de carga na V3. |
-| **Chrome DevTools MCP** *(já em uso)* | **Alta** | Navegação agêntica nas Web UIs (`localhost:8080`, `3000`, `9090`, `8081`), inspeção de dashboards do Grafana e validação visual da árvore de sync do Argo CD. |
+| **Chrome DevTools MCP** *(já em uso)* | **Alta** | Navegação agêntica nas Web UIs (`localhost:8080`, `3000`, `9090`, `8083`), inspeção de dashboards do Grafana e validação visual da árvore de sync do Argo CD. |
 
 ---
 

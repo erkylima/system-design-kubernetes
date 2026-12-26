@@ -1,0 +1,22 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: ledger-worker
+  namespace: payments
+  labels:
+    app: ledger-worker
+spec:
+  scaleTargetRef:
+    name: ledger-worker
+  minReplicaCount: 1
+  maxReplicaCount: 12
+  pollingInterval: 15
+  cooldownPeriod: 60
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: platform-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+        consumerGroup: ledger-processors
+        topic: transaction-events
+        # lag alvo por partição; com 12 partições o teto é 12 réplicas.
+        lagThreshold: "300"

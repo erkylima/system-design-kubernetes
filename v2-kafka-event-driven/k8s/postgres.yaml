@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ledger-init
+  namespace: payments
+data:
+  01-schema.sql: |
+    CREATE TABLE IF NOT EXISTS accounts (
+      id text PRIMARY KEY,
+      balance numeric(14,2) NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS transactions (
+      id bigserial PRIMARY KEY,
+      account_id text NOT NULL REFERENCES accounts(id),
+      amount numeric(14,2) NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS transactions_account_idx ON transactions(account_id);
+    INSERT INTO accounts (id, balance) VALUES ('hot-account', 0) ON CONFLICT DO NOTHING;
+    INSERT INTO accounts (id, balance)
+      SELECT 'acct-' || g, 0 FROM generate_series(1, 1000) g ON CONFLICT DO NOTHING;
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ledger-db
+  namespace: payments
+stringData:
+  POSTGRES_PASSWORD: lab-local-password
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ledger-pgdata
+  namespace: payments
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger-postgres
+  namespace: payments
+  labels:
+    app: ledger-postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ledger-postgres
+  template:
+    metadata:
+      labels:
+        app: ledger-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: ledger
+            - name: POSTGRES_USER
+              value: ledger
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ledger-db
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+          # synchronous_commit permanece ON (default): WAL fsync antes do COMMIT.
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "ledger", "-d", "ledger"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: ledger-pgdata
+        - name: init
+          configMap:
+            name: ledger-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger-postgres
+  namespace: payments
+spec:
+  selector:
+    app: ledger-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

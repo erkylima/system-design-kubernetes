@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingress-api
+  namespace: payments
+  labels:
+    app: ingress-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ingress-api
+  template:
+    metadata:
+      labels:
+        app: ingress-api
+    spec:
+      containers:
+        - name: ingress-api
+          # Imagens vêm de `k3d image import`; com :latest o kubelet tenta puxar do registry e falha.
+          imagePullPolicy: IfNotPresent
+          image: platform-lab/ingress-api:latest
+          ports:
+            - containerPort: 8000
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: platform-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_TOPIC
+              value: transaction-events
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingress-api
+  namespace: payments
+spec:
+  selector:
+    app: ingress-api
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger-worker
+  namespace: payments
+  labels:
+    app: ledger-worker
+spec:
+  # replicas fica sob controle do KEDA ScaledObject.
+  selector:
+    matchLabels:
+      app: ledger-worker
+  template:
+    metadata:
+      labels:
+        app: ledger-worker
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: ledger-worker
+          imagePullPolicy: IfNotPresent
+          image: platform-lab/ledger-worker:latest
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: platform-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            - name: KAFKA_TOPIC
+              value: transaction-events
+            - name: KAFKA_GROUP
+              value: ledger-processors
+            - name: BATCH_SIZE
+              value: "200"
+            - name: DATABASE_URL
+              value: postgres://ledger:lab-local-password@pgbouncer:5432/ledger
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi

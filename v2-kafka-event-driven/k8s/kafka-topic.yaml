@@ -1,0 +1,14 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: transaction-events
+  namespace: kafka
+  labels:
+    app: platform-lab
+spec:
+  partitions: 12
+  replicas: 3
+  config:
+    retention.ms: 86400000
+    segment.bytes: 104857600
+    min.insync.replicas: 2
