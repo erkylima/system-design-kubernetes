@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git-daemon
+  namespace: gitops
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: git-daemon}
+  template:
+    metadata:
+      labels: {app: git-daemon}
+    spec:
+      securityContext:
+        runAsUser: 0
+      containers:
+      - name: git
+        image: bitnami/git:latest
+        command: ["sh","-c","git init --bare /repos/ledger.git && git daemon --export-all --base-path=/repos --listen=0.0.0.0 --port=9418"]
+        ports: [{containerPort: 9418}]
+        resources:
+          requests: {cpu: 30m, memory: 48Mi}
+          limits: {cpu: 150m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git-daemon
+  namespace: gitops
+spec:
+  selector: {app: git-daemon}
+  ports: [{port: 9418, targetPort: 9418}]

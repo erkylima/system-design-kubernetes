@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ledger-layer0
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git://git-daemon.gitops.svc.cluster.local:9418/ledger.git
+    targetRevision: master
+    path: manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-checkout-staging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
