@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flow-demo
+  namespace: flow-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: flow-demo}
+  template:
+    metadata:
+      labels: {app: flow-demo}
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:alpine
+        ports: [{containerPort: 80}]
+        resources:
+          requests: {cpu: 20m, memory: 24Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flow-demo
+  namespace: flow-demo
+spec:
+  selector: {app: flow-demo}
+  ports: [{port: 80, targetPort: 80}]

@@ -17,23 +17,40 @@ Laboratório local e reprodutível de **evolução arquitetural** — saindo de 
 
 ## 🚀 Ordem de Execução do Laboratório
 
-Execute os scripts na ordem abaixo a partir da raiz de `system-design-lab/`:
+Scripts existentes a partir da raiz do repo:
 
 ```bash
-# 1. Configura sysctl, cria rede Docker 'platform-lab' e sobe os clusters 'layer0-mgmt' e 'workload-app'
+# 1. sysctl + rede Docker 'platform-lab' + clusters layer0-mgmt / workload-app / workload-app-2
 bash scripts/00-setup-k3d-clusters.sh
 
-# 2. Instala Strimzi (Kafka KRaft), KEDA, Prometheus/Grafana e namespace payments no 'workload-app'
-bash scripts/01-install-workload-stack.sh
+# 2. Stack de workload (V2/V3): manifests em v3-resilience-k8s/k8s aplicados no 'workload-app'
+#    (Strimzi/Kafka, KEDA, Redis, Prometheus/Grafana) — sem script dedicado; apply por manifesto.
 
-# 3. Instala Argo CD, Crossplane e External Secrets Operator no 'layer0-mgmt'
-bash scripts/02-install-layer0-stack.sh
+# 3. Camada Zero (V4): Argo/ESO/Crossplane + git-daemon + demo Argo — via scripts/recreate-all.sh
+#    (reconstrução completa) ou scripts/demo-up.sh (restart rápido com estado intacto).
 
-# 4. Sobe todos os port-forwards das Web UIs e exibe os links (Ctrl+C encerra tudo limpo)
-bash scripts/03-open-web-uis.sh
+# 4. Web UIs — scripts/03-open-web-uis.sh (ou já abertas por demo-up.sh / bring-up-all.sh).
 ```
 
 > **Comunicação entre clusters:** dentro do Docker, o Crossplane no `layer0-mgmt` acessa a API do `workload-app` via DNS interno `https://k3d-workload-app-server-0:6443` (nunca `127.0.0.1`).
+
+> **Gap conhecido:** o `recreate-all.sh` reconstrói apenas a Camada Zero (V4) + demo nginx — **não** reinstala o stack V2/V3 (Strimzi/KEDA/Prometheus). Para o stack de workload de volta, aplique os manifests de `v3-resilience-k8s/k8s` no `workload-app`.
+
+---
+
+## 🔁 Reinício Rápido (qualquer pessoa)
+
+Três caminhos, do mais rápido ao mais completo:
+
+| Situação | Script | O que faz |
+| :--- | :--- | :--- |
+| **Parar tudo** | `scripts/bring-down-all.sh` | Encerra port-forwards e para os 3 clusters (estado preservado). |
+| **Restart rápido** (clusters parados, estado intacto) | `scripts/demo-up.sh` | Sobe os 3 clusters, registra `workload-app-2` no Crossplane, dispara o demo Argo nos 2 workloads e abre a UI em `http://localhost:8084`. |
+| **Reconstrução completa** (clusters apagados / estado perdido) | `scripts/recreate-all.sh` | Derruba e apaga os 3 clusters, recria em `platform-lab`, instala Argo/ESO/Crossplane, git-daemon, semeia o repo e dispara o demo. DESTRUTIVO — perde estado. |
+
+> **RAM:** rode com o Strata desligado; `8080` é reservado pelo Strata (não usar). O demo Argo usa `8084`.
+
+**Verificação rápida após subir:** `kubectl --context k3d-layer0-mgmt -n argocd get applications` deve mostrar `flow-demo-workload-app` e `flow-demo-workload-app-2` **Synced/Healthy**.
 
 ---
 
@@ -85,6 +102,11 @@ system-design/
     ├── 01-install-workload-stack.sh
     ├── 02-install-layer0-stack.sh
     ├── 03-open-web-uis.sh
+    ├── bring-up-all.sh / bring-down-all.sh   # sobe/derruba os 3 clusters
+    ├── demo-up.sh                            # restart rápido + demo Argo
+    ├── deploy-demo.sh                        # registra destinos + semeia repo + apps demo
+    ├── create-workload-app-2.sh              # registra workload-app-2 no Crossplane
+    ├── recreate-all.sh                       # reconstrução completa (destrutivo)
     └── v3-redrive-dlq.py               # inspeção/re-drive do DLQ
 ```
 
@@ -97,4 +119,4 @@ system-design/
 - [ ] `kubectl --context k3d-workload-app get pods -n payments` com V3 `Running` (workers escalados pelo KEDA).
 - [ ] `kubectl --context k3d-workload-app get pods -n monitoring` com Prometheus/Grafana `Running` (15 targets UP).
 - [ ] Web UIs do lab acessíveis via `scripts/03-open-web-uis.sh` (Grafana 3000, Prometheus 9090, Kafka UI 8083).
-- [ ] Argo CD/Crossplane/ESO (`layer0-mgmt`) — **Fase 4, ainda não executada**.
+- [ ] Argo CD/Crossplane/ESO (`layer0-mgmt`) — **Fase 4 executada** (provas 4.A–4.D ok).
